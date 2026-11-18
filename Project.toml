@@ -1,0 +1,13 @@
+name = "MacroCV"
+uuid = "1c3a66f0-e145-4451-8696-9ae8ebd192d3"
+authors = ["Elena Beltrani <elena.beltrani@edu.unife.it> and contributors"]
+version = "1.0.0-DEV"
+
+[compat]
+julia = "1.10.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
