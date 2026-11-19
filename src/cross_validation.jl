@@ -1,6 +1,3 @@
-using Random
-using SoleModels
-include("metrics.jl")
 
 struct Prediction{M,P,T}
     fold_number::Int
@@ -34,9 +31,9 @@ function get_indices(n_samples,k)
 
 end
 
+"""
+    k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
 
-function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
-    """
     Computes k-fold cross validation. Implements dataset shuffling, note that samples within wach split will not 
     be shuffled. 
     Input:
@@ -65,11 +62,14 @@ function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
         
     """
 
+
+function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
+    
     n_samples = size(X,1)
     
     # shuffle del dataset 
-    Random.seed!(def_seed)
-    shuffle_idx = shuffle(1:n_samples)
+    rng = Random.MersenneTwister(def_seed)
+    shuffle_idx = shuffle(rng, 1:n_samples)
     X_shuffled = X[shuffle_idx, :]
     y_shuffled = y[shuffle_idx]
     
@@ -101,5 +101,28 @@ function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
 end
 
 
+function cv_and_save(X,y, cv_type, wd_name, train_f; n_splits=10, my_seed=123, s_beta=1)
 
+    outputs_dir = joinpath(@__DIR__, "..", "results/cv")
+    mkpath(outputs_dir)
+
+    # per adesso solo k-fold, aggiungere le altre (switch)?
+    all_metrics, results = k_fold_CV(X,y, train_f; k=n_splits, def_seed=my_seed, beta=s_beta)
+
+
+    open(joinpath(outputs_dir, "$(wd_name)_cv.txt"), "a") do io 
+        println(io, "Cross validation method: $(cv_type)\n")
+        for i in 1:n_splits
+            println(io,"**** Fold n. $(i) ****")
+
+            fold_metrics = all_metrics[i]
+            
+            for (k,v) in fold_metrics
+                println(io,"$k: $v")
+            end
+            println(io,"\n")
+        end
+    end
+
+end
 
