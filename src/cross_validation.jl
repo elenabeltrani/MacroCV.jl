@@ -96,7 +96,7 @@ function crossValidation(X,y, train_f, cv_type::KFold)
     y_shuffled = y[shuffle_idx]
     
     
-    folds_idxs = get_indices(y, cv_type)
+    folds_idxs = get_indices(y_shuffled, cv_type)
     all_metrics = Dict[]
     results = Prediction[]
 
