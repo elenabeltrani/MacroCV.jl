@@ -1,5 +1,3 @@
-using StatisticalMeasures
-
 function compute_metrics(y, y_hat; beta_score=1)
 
     return Dict(

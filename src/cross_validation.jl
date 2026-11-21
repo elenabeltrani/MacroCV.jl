@@ -1,3 +1,19 @@
+using StatsBase
+
+abstract type CrossValidation end
+
+Base.@kwdef struct KFold <: CrossValidation
+    k::Int = 10
+    seed::Int = 123
+    beta::Number = 1
+end
+
+Base.@kwdef struct StratifiedKFold <: CrossValidation
+    k::Int = 10
+    seed::Int = 123
+    beta::Number = 1
+end
+
 
 struct Prediction{M,P,T}
     fold_number::Int
@@ -7,11 +23,10 @@ struct Prediction{M,P,T}
 end
 
 
-function get_indices(n_samples,k)
-    """
-        sk-learn logic for getting indexes of each fold
-    """
-    
+function get_indices(y,cv_type::KFold)
+    # based on sklearn logic. Implemented with shuffling. 
+    k = cv_type.k
+    n_samples = length(y)
     idxs = range(1,n_samples)
 
     fold_sizes = fill(div(n_samples,k), k)
@@ -31,40 +46,47 @@ function get_indices(n_samples,k)
 
 end
 
-"""
-    k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
+function get_indices(y,cv_type::StratifiedKFold)
+    # based on sklearn make_test_folds logic. Implemented with shuffling. 
+    y = lowercase.(string.(y))
+    k = cv_type.k
 
-    Computes k-fold cross validation. Implements dataset shuffling, note that samples within wach split will not 
-    be shuffled. 
-    Input:
-        X           samples
-        y           target 
-        train_f     train and get model function 
-        
-        k           [optional] number of folds, default => 10-fold cross validation
-        def_seed    [optional] used to shuffle data
-        beta        [optional] beta for FScore (default F1-Score)
+    sorted_classes = sort(unique(y))
+    num_classes = length(sorted_classes)
+
+    y_idx = [findfirst(==(class), y) for class in sorted_classes]
+
+    y_inv = indexin(y, sorted_classes)
+
+    temp = sort(unique(y_idx))
+    class_perm = [findfirst(==(class), y_idx) for class in temp]
+    y_encoded = class_perm[y_inv]
+    y_order = sort(y_encoded)
+
+    slices = [counts(y_order[i:k:end], 1:num_classes) for i in 1:k]
+    allocations = reduce(vcat, transpose.(slices)) # transforms the vector into a matrix to access columns
+
+    a = range(1,k, step=1); a = a|> collect
+
+    test_folds = Vector{Int}(undef, length(y_encoded))
     
-    Output:
-        metrics     Vector{Dict} containing a dictionary for each fold with the following selected metrics from StatisticalMeasures.jl:
-                        - Accuracy
-                        - Precision (PPV)
-                        - NPV 
-                        - Sensitivity
-                        - FScore (default: F1Score)
-                        - Kappa
-
-        results    Vector{Prediction} containing a Prediction for each fold, where a Prediction is defined as a struct made of:
-                        - fold number 
-                        - trained model
-                        - y_predicted 
-                        - true_label (y_test)
-        
-    """
-
-
-function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
+    rng = Random.MersenneTwister(cv_type.seed)
     
+    for i in 1:num_classes
+        folds_per_class = vcat(fill.(a, allocations[:,i])...)
+        folds_per_class = shuffle(rng, folds_per_class)
+        test_folds[y_encoded .== i] = folds_per_class
+    end
+
+    return test_folds
+end
+
+
+function crossValidation(X,y, train_f, cv_type::KFold)
+    
+    k = cv_type.k
+    def_seed = cv_type.seed 
+    beta = cv_type.beta
     n_samples = size(X,1)
     
     # shuffle del dataset 
@@ -74,7 +96,7 @@ function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
     y_shuffled = y[shuffle_idx]
     
     
-    folds_idxs = get_indices(n_samples,k)
+    folds_idxs = get_indices(y, cv_type)
     all_metrics = Dict[]
     results = Prediction[]
 
@@ -101,18 +123,45 @@ function k_fold_CV(X,y, train_f; k=10, def_seed=123, beta=1)
 end
 
 
-function cv_and_save(X,y, cv_type, wd_name, train_f; n_splits=10, my_seed=123, s_beta=1)
+function crossValidation(X,y, train_f, cv_type::StratifiedKFold)
+    # based on sk-learn logic 
+    k = cv_type.k
+    def_seed = cv_type.seed
+    beta=cv_type.beta
+    test_folds = get_indices(y, cv_type)
+    
+    all_metrics = Dict[]
+    results = Prediction[]
+    for fold in 1:k
+        test_idxs = findall(==(fold), test_folds)
+        train_idxs = findall(!=(fold), test_folds)
 
+        X_test, y_test = X[test_idxs, :], y[test_idxs]
+        X_train, y_train = X[train_idxs, :], y[train_idxs]
+
+        fitted_model = train_f(X_train, y_train) # call to training function
+        y_predicted = apply!(fitted_model, X_test, y_test)
+
+        push!(all_metrics, compute_metrics(y_test, y_predicted; beta_score=beta))
+        push!(results, Prediction(fold, fitted_model, y_predicted, y_test))
+
+    end
+
+    return all_metrics, results
+end
+
+
+function cv_and_save(X, y, train_f, cv_type::CrossValidation, wd_name)
+
+    # NOTA: per ora non stampa su file nè restituisce results 
     outputs_dir = joinpath(@__DIR__, "..", "results/cv")
     mkpath(outputs_dir)
 
-    # per adesso solo k-fold, aggiungere le altre (switch)?
-    all_metrics, results = k_fold_CV(X,y, train_f; k=n_splits, def_seed=my_seed, beta=s_beta)
+    all_metrics, results = crossValidation(X,y,train_f, cv_type)
 
-
-    open(joinpath(outputs_dir, "$(wd_name)_cv.txt"), "a") do io 
+    open(joinpath(outputs_dir, "$(wd_name)_cv.txt"), "w") do io
         println(io, "Cross validation method: $(cv_type)\n")
-        for i in 1:n_splits
+        for i in 1: cv_type.k
             println(io,"**** Fold n. $(i) ****")
 
             fold_metrics = all_metrics[i]
