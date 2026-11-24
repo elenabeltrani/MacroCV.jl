@@ -1,4 +1,7 @@
 using StatsBase
+using Random
+using SoleModels
+
 
 abstract type CrossValidation end
 
@@ -14,6 +17,12 @@ Base.@kwdef struct StratifiedKFold <: CrossValidation
     beta::Number = 1
 end
 
+Base.@kwdef struct MonteCarloCV <: CrossValidation
+    prop::Float64
+    n_repeats::Int 
+    seed::Int = 123
+    beta::Number = 1
+end
 
 struct Prediction{M,P,T}
     fold_number::Int
@@ -27,7 +36,9 @@ function get_indices(y,cv_type::KFold)
     # based on sklearn logic. Implemented with shuffling. 
     k = cv_type.k
     n_samples = length(y)
-    idxs = range(1,n_samples)
+    seed = cv_type.seed
+    rng = Random.MersenneTwister(seed)
+    idxs = shuffle(rng,1:n_samples)
 
     fold_sizes = fill(div(n_samples,k), k)
     r = n_samples % k # fold "resto"
@@ -82,6 +93,15 @@ function get_indices(y,cv_type::StratifiedKFold)
 end
 
 
+function get_indices(y, cv_type::MonteCarloCV)
+    prop = cv_type.prop
+    n_samples = length(y) 
+
+    test_idxs = StatsBase.sample(1:n_samples, round(Int, prop * n_samples); replace=false) # sampling without replacement 
+
+    return test_idxs
+end
+
 function crossValidation(X,y, train_f, cv_type::KFold)
     
     k = cv_type.k
@@ -90,13 +110,13 @@ function crossValidation(X,y, train_f, cv_type::KFold)
     n_samples = size(X,1)
     
     # shuffle del dataset 
-    rng = Random.MersenneTwister(def_seed)
-    shuffle_idx = shuffle(rng, 1:n_samples)
-    X_shuffled = X[shuffle_idx, :]
-    y_shuffled = y[shuffle_idx]
+    # rng = Random.MersenneTwister(def_seed)
+    # shuffle_idx = shuffle(rng, 1:n_samples)
+    # X_shuffled = X[shuffle_idx, :]
+    # y_shuffled = y[shuffle_idx]
     
     
-    folds_idxs = get_indices(y_shuffled, cv_type)
+    folds_idxs = get_indices(y, cv_type)
     all_metrics = Dict[]
     results = Prediction[]
 
@@ -106,8 +126,8 @@ function crossValidation(X,y, train_f, cv_type::KFold)
         train_idxs = vcat(folds_idxs[1: end .!= i]...) # all folds except the one ad idx i
 
         # actually splitting the dataset
-        X_test, y_test = X_shuffled[test_idxs, :], y_shuffled[test_idxs]
-        X_train, y_train = X_shuffled[train_idxs, :], y_shuffled[train_idxs]
+        X_test, y_test = X[test_idxs, :], y[test_idxs]
+        X_train, y_train = X[train_idxs, :], y[train_idxs]
 
         fitted_model = train_f(X_train, y_train) # call to training function
         y_predicted = apply!(fitted_model, X_test, y_test)
@@ -151,6 +171,33 @@ function crossValidation(X,y, train_f, cv_type::StratifiedKFold)
 end
 
 
+function crossValidation(X,y,train_f, cv_type::MonteCarloCV)
+    n_repeats = cv_type.n_repeats
+    beta = cv_type.beta
+    n_samples = length(y)
+
+    all_metrics = Dict[]
+    results = Prediction[]
+
+    Random.seed!(cv_type.seed)
+    for repeat in 1:n_repeats
+        test_idxs = get_indices(y, cv_type)
+        train_idxs = setdiff(1:n_samples, test_idxs)
+
+        X_test, y_test = X[test_idxs, :], y[test_idxs]
+        X_train, y_train = X[train_idxs, :], y[train_idxs]
+
+        fitted_model = train_f(X_train, y_train) # call to training function
+        y_predicted = apply!(fitted_model, X_test, y_test)
+
+        push!(all_metrics, compute_metrics(y_test, y_predicted; beta_score=beta))
+        push!(results, Prediction(repeat, fitted_model, y_predicted, y_test))
+
+    end
+
+    return all_metrics, results
+end
+
 function cv_and_save(X, y, train_f, cv_type::CrossValidation, wd_name)
 
     # NOTA: per ora non stampa su file nè restituisce results 
@@ -161,17 +208,33 @@ function cv_and_save(X, y, train_f, cv_type::CrossValidation, wd_name)
 
     open(joinpath(outputs_dir, "$(wd_name)_cv.txt"), "w") do io
         println(io, "Cross validation method: $(cv_type)\n")
-        for i in 1: cv_type.k
-            println(io,"**** Fold n. $(i) ****")
 
-            fold_metrics = all_metrics[i]
-            
-            for (k,v) in fold_metrics
-                println(io,"$k: $v")
+        if cv_type isa Union{KFold, StratifiedKFold}
+            for i in 1: cv_type.k
+                println(io,"**** Fold n. $(i) ****")
+
+                fold_metrics = all_metrics[i]
+                
+                for (k,v) in fold_metrics
+                    println(io,"$k: $v")
+                end
+                println(io,"\n")
             end
-            println(io,"\n")
+
+        elseif cv_type isa MonteCarloCV
+            for i in 1:cv_type.n_repeats
+                println(io,"**** Repetition n. $(i) ****")
+
+                fold_metrics = all_metrics[i]
+                
+                for (k,v) in fold_metrics
+                    println(io,"$k: $v")
+                end
+                println(io,"\n")
+            end
         end
     end
+
 
 end
 
