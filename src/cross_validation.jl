@@ -119,6 +119,7 @@ function crossValidation(X,y, train_f, cv_type::KFold)
     folds_idxs = get_indices(y, cv_type)
     all_metrics = Dict[]
     results = Prediction[]
+    models = SoleModels.DecisionTree[]
 
     for i in 1:k 
         # getting the correct indexes
@@ -134,12 +135,13 @@ function crossValidation(X,y, train_f, cv_type::KFold)
 
         push!(all_metrics, compute_metrics(y_test, y_predicted; beta_score=beta))
         push!(results, Prediction(i, fitted_model, y_predicted, y_test))
+        push!(models, fitted_model)
  
 
     end
 
-    return all_metrics, results
-
+    return all_metrics, results, models # ritornare array di solemodels
+ 
 end
 
 
@@ -152,6 +154,8 @@ function crossValidation(X,y, train_f, cv_type::StratifiedKFold)
     
     all_metrics = Dict[]
     results = Prediction[]
+    models = SoleModels.DecisionTree[]
+
     for fold in 1:k
         test_idxs = findall(==(fold), test_folds)
         train_idxs = findall(!=(fold), test_folds)
@@ -164,10 +168,11 @@ function crossValidation(X,y, train_f, cv_type::StratifiedKFold)
 
         push!(all_metrics, compute_metrics(y_test, y_predicted; beta_score=beta))
         push!(results, Prediction(fold, fitted_model, y_predicted, y_test))
+        push!(models, fitted_model)
 
     end
 
-    return all_metrics, results
+    return all_metrics, results, models
 end
 
 
@@ -178,6 +183,7 @@ function crossValidation(X,y,train_f, cv_type::MonteCarloCV)
 
     all_metrics = Dict[]
     results = Prediction[]
+    models = SoleModels.DecisionTree[]
 
     Random.seed!(cv_type.seed)
     for repeat in 1:n_repeats
@@ -192,19 +198,20 @@ function crossValidation(X,y,train_f, cv_type::MonteCarloCV)
 
         push!(all_metrics, compute_metrics(y_test, y_predicted; beta_score=beta))
         push!(results, Prediction(repeat, fitted_model, y_predicted, y_test))
+        push!(models, fitted_model)
 
     end
 
-    return all_metrics, results
+    return all_metrics, results, models
 end
 
 function cv_and_save(X, y, train_f, cv_type::CrossValidation, wd_name)
 
     # NOTA: per ora non stampa su file nè restituisce results 
-    outputs_dir = joinpath(@__DIR__, "..", "results/cv")
+    outputs_dir = joinpath(@__DIR__, pwd(), "results", "cv")
     mkpath(outputs_dir)
 
-    all_metrics, results = crossValidation(X,y,train_f, cv_type)
+    all_metrics, results, models = crossValidation(X,y,train_f, cv_type)
 
     open(joinpath(outputs_dir, "$(wd_name)_cv.txt"), "w") do io
         println(io, "Cross validation method: $(cv_type)\n")
@@ -235,6 +242,9 @@ function cv_and_save(X, y, train_f, cv_type::CrossValidation, wd_name)
         end
     end
 
+    return models
 
 end
+
+
 

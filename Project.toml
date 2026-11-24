@@ -1,9 +1,19 @@
 name = "MacroCV"
 uuid = "1c3a66f0-e145-4451-8696-9ae8ebd192d3"
-authors = ["Elena Beltrani <elena.beltrani@edu.unife.it> and contributors"]
 version = "1.0.0-DEV"
+authors = ["Elena Beltrani <elena.beltrani@edu.unife.it> and contributors"]
+
+[deps]
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SoleModels = "4249d9c7-3290-4ddd-961c-e1d3ec2467f8"
+StatisticalMeasures = "a19d573c-0a75-4610-95b3-7071388c7541"
+StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 
 [compat]
+Random = "1.11.0"
+SoleModels = "0.10.8"
+StatisticalMeasures = "0.3.8"
+StatsBase = "0.34.14"
 julia = "1.10.10"
 
 [extras]
