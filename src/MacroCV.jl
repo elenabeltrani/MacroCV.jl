@@ -12,8 +12,8 @@ export  CrossValidation,
         MonteCarloCV, 
         Prediction,
         get_indices,
-        crossValidation,
-        cv_and_save
+        cv_compute,
+        crossvalidation
 
 include("metrics.jl")
 include("cross_validation.jl")
